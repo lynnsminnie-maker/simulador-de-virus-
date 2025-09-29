@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Simulación Virus - RD</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style>
+    body { font-family: Arial, sans-serif; margin: 0; padding: 0; background: #f4f7fa; color: #222; }
+    header { background: linear-gradient(90deg, #ff4e50, #f9d423); color: white; text-align: center; padding: 1rem; }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .cards { display: flex; justify-content: space-around; margin: 1rem auto; max-width: 900px; flex-wrap: wrap; }
+    .card { flex: 1; min-width: 150px; margin: 5px; padding: 1rem; border-radius: 12px; background: white; box-shadow: 0 2px 6px rgba(0,0,0,0.1); text-align: center; }
+    .infectados { border-top: 4px solid #ff4e50; }
+    .curados { border-top: 4px solid #1abc9c; }
+    .fallecidos { border-top: 4px solid #555; }
+    canvas { display: block; width: 95%; margin: 1rem auto; }
+    .controls { text-align: center; margin-bottom: 1rem; }
+    button { padding: 0.5rem 1rem; border: none; border-radius: 6px; background: #ff4e50; color: white; font-size: 1rem; cursor: pointer; margin: 0 5px; }
+    button:hover { background: #e63e41; }
+    .sintomas { max-width: 800px; margin: 1rem auto; background: white; padding: 1rem; border-radius: 12px; box-shadow: 0 2px 6px rgba(0,0,0,0.1); }
+    .sintomas h2 { color: #ff4e50; margin-top: 0; font-size: 1.2rem; }
+    #sintoma-actual { font-weight: bold; color: #ff4e50; margin-top: 0.5rem; font-size: 1rem; }
+    #map { height: 300px; max-width: 95%; margin: 1rem auto; border-radius: 12px; box-shadow: 0 2px 6px rgba(0,0,0,0.1); }
+    footer { text-align: center; padding: 0.5rem; font-size: 0.8rem; color: #777; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Simulación de Virus - Zona Metropolitana RD</h1>
+    <p>Población fija: 4,487,900</p>
+  </header>
+
+  <div class="cards">
+    <div class="card infectados"><h2 id="infectados">0</h2><p>Infectados</p></div>
+    <div class="card curados"><h2 id="curados">0</h2><p>Curados</p></div>
+    <div class="card fallecidos"><h2 id="fallecidos">0</h2><p>Fallecidos</p></div>
+  </div>
+
+  <canvas id="chart"></canvas>
+
+  <div class="controls">
+    <button id="toggle">Pausar Simulación</button>
+    <button id="reset">Reiniciar</button>
+  </div>
+
+  <div id="map"></div>
+
+  <div class="sintomas">
+    <h2>Síntomas Comunes</h2>
+    <ul>
+      <li>Fiebre y escalofríos</li>
+      <li>Tos seca persistente</li>
+      <li>Cansancio general</li>
+      <li>Dolor de garganta</li>
+      <li>Dolores musculares</li>
+      <li>Pérdida de olfato o gusto</li>
+      <li>Dificultad para respirar (casos graves)</li>
+    </ul>
+    <p id="sintoma-actual">Esperando actualización de síntomas...</p>
+  </div>
+
+  <footer>
+    <p>Datos ficticios para fines educativos</p>
+  </footer>
+
+  <script>
+    const poblacion = 4487900;
+    const sintomas = [
+      "Fiebre y escalofríos",
+      "Tos seca persistente",
+      "Cansancio general",
+      "Dolor de garganta",
+      "Dolores musculares",
+      "Pérdida de olfato o gusto",
+      "Dificultad para respirar"
+    ];
+
+    let state = JSON.parse(localStorage.getItem("virusState")) || {
+      infectados: 0, curados: 0, fallecidos: 0, iniciado: false, lastUpdate: Date.now()
+    };
+    let paused = false;
+
+    const ctx = document.getElementById('chart').getContext('2d');
+    const chart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: [],
+        datasets: [
+          { label: 'Infectados', data: [], borderColor: '#ff4e50', fill: false },
+          { label: 'Curados', data: [], borderColor: '#1abc9c', fill: false },
+          { label: 'Fallecidos', data: [], borderColor: '#555', fill: false }
+        ]
+      },
+      options: { responsive: true, animation: false, scales: { y: { beginAtZero: true } } }
+    });
+
+    const map = L.map('map').setView([18.4861, -69.9312], 11); // Santo Domingo
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18 }).addTo(map);
+    let markers = [];
+
+    function actualizarVista() {
+      document.getElementById('infectados').textContent = state.infectados;
+      document.getElementById('curados').textContent = state.curados;
+      document.getElementById('fallecidos').textContent = state.fallecidos;
+      localStorage.setItem("virusState", JSON.stringify(state));
+      actualizarMapa();
+    }
+
+    function registrarHistorial() {
+      const now = new Date();
+      chart.data.labels.push(now.toLocaleTimeString());
+      chart.data.datasets[0].data.push(state.infectados);
+      chart.data.datasets[1].data.push(state.curados);
+      chart.data.datasets[2].data.push(state.fallecidos);
+      chart.update();
+    }
+
+    function simulacionPaso() {
+      if (paused) return;
+      if (!state.iniciado) {
+        state.infectados += 30; state.fallecidos += 5; state.curados += 25;
+        state.iniciado = true;
+      } else {
+        state.infectados += 30; state.fallecidos += 5; state.curados += 25;
+      }
+      state.lastUpdate = Date.now();
+      actualizarVista();
+      registrarHistorial();
+      const next = Math.floor(Math.random() * (40 - 5 + 1) + 5) * 1000;
+      setTimeout(simulacionPaso, next);
+    }
+
+    function actualizarMapa() {
+      markers.forEach(m => map.removeLayer(m));
+      markers = [];
+      const puntos = Math.min(1000, Math.floor(state.infectados / 20));
+      for (let i = 0; i < puntos; i++) {
+        const lat = 18.4 + Math.random() * 0.2; 
+        const lng = -69.95 + Math.random() * 0.2;
+        const marker = L.circleMarker([lat, lng], { radius: 3, color: "red", fillColor: "red", fillOpacity: 0.6 });
+        marker.addTo(map);
+        markers.push(marker);
+      }
+    }
+
+    function mostrarSintoma() {
+      if (state.infectados > 0) {
+        const sintoma = sintomas[Math.floor(Math.random() * sintomas.length)];
+        const afectados = Math.floor(Math.random() * (state.infectados / 3)) + 1;
+        document.getElementById("sintoma-actual").textContent = `${afectados} infectados presentan: ${sintoma}`;
+      }
+      const next = Math.floor(Math.random() * (15 - 5 + 1) + 5) * 1000;
+      setTimeout(mostrarSintoma, next);
+    }
+
+    document.getElementById('toggle').addEventListener('click', () => {
+      paused = !paused;
+      document.getElementById('toggle').textContent = paused ? 'Reanudar Simulación' : 'Pausar Simulación';
+      if (!paused) simulacionPaso();
+    });
+
+    document.getElementById('reset').addEventListener('click', () => {
+      const pass = prompt("Introduce la contraseña para reiniciar:");
+      if (pass === "1234") {
+        state = { infectados: 0, curados: 0, fallecidos: 0, iniciado: false, lastUpdate: Date.now() };
+        localStorage.setItem("virusState", JSON.stringify(state));
+        chart.data.labels = []; chart.data.datasets.forEach(ds => ds.data = []);
+        chart.update();
+        actualizarVista();
+        simulacionPaso();
+      } else {
+        alert("Contraseña incorrecta");
+      }
+    });
+
+    actualizarVista();
+    simulacionPaso();
+    mostrarSintoma();
+  </script>
+</body>
+</html>
